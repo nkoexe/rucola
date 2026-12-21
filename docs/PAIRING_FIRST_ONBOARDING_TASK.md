@@ -80,4 +80,4 @@ They are separate pieces of state. A paired identity with no local relationship 
 
 ## Validation
 
-Run the relevant Node tests and Android/TypeScript checks available in the repository. Do not claim real two-device validation unless both Android devices are actually exercised.
+Run the full CI workflow, including Node tests, TypeScript checks, and the Android build. Do not claim real two-device validation unless both Android devices are actually exercised.
