@@ -227,15 +227,11 @@ export function PairingScreen({
       error={error}
       onCreate={() => void start()}
       onJoin={() => { setError(null); setMode('join'); }}
-      onContinue={() => {
-        if (!onContinueLocally) {
-          onCompleteRef.current();
-          return;
-        }
+      onContinue={onContinueLocally ? () => {
         void Promise.resolve(onContinueLocally()).catch((cause) => {
           setError(toUserMessage(cause));
         });
-      }}
+      } : undefined}
       onBack={onBack}
     />
   );
@@ -287,7 +283,7 @@ function ChoiceScreen({
   error: string | null;
   onCreate: () => void;
   onJoin: () => void;
-  onContinue: () => void;
+  onContinue?: () => void;
   onBack?: () => void;
 }) {
   return (
@@ -302,8 +298,12 @@ function ChoiceScreen({
       <ActionButton label="create pairing" onPress={onCreate} />
       <ActionButton label="join pairing" onPress={onJoin} secondary />
       {onBack ? <Text style={styles.link} onPress={onBack}>‹ back</Text> : null}
-      <Text style={styles.or}>or</Text>
-      <Text style={styles.offlineLink} onPress={onContinue}>keep using it on this phone</Text>
+      {onContinue ? (
+        <>
+          <Text style={styles.or}>or</Text>
+          <Text style={styles.offlineLink} onPress={onContinue}>keep using it on this phone</Text>
+        </>
+      ) : null}
     </View>
   );
 }
