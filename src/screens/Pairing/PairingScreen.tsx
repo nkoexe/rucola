@@ -7,8 +7,9 @@ import { isValidPairingConfirmationCode } from '../../cloud/pairingCode';
 import type { PairingInput, PairingInvitationView } from '../../cloud/pairingTransport';
 
 type Props = {
-  relationship: Relationship;
-  onComplete: (relationship: Relationship) => void;
+  relationship?: Relationship;
+  onComplete: () => void;
+  onContinueLocally?: () => void | Promise<void>;
   onBack?: () => void;
   initialPairingInput?: PairingInput | null;
   onPairingInputHandled?: () => void;
@@ -19,6 +20,7 @@ type Mode = 'loading' | 'choice' | 'create' | 'join' | 'joining';
 export function PairingScreen({
   relationship,
   onComplete,
+  onContinueLocally,
   onBack,
   initialPairingInput,
   onPairingInputHandled,
@@ -67,7 +69,7 @@ export function PairingScreen({
         const resumedPartner = await cloudRuntime.resumePendingPartnerPairing();
         if (!mounted) return;
         if (resumedPartner) {
-          onCompleteRef.current(relationship);
+          onCompleteRef.current();
           return;
         }
 
@@ -108,7 +110,7 @@ export function PairingScreen({
       .then(() => {
         if (mounted) {
           setPairingProgress(null);
-          onCompleteRef.current(relationship);
+          onCompleteRef.current();
         }
       })
       .catch((cause) => {
@@ -135,7 +137,7 @@ export function PairingScreen({
     void cloudRuntime.completePendingPairing()
       .then((identity) => {
         if (!mounted || !identity) return;
-        onCompleteRef.current(relationship);
+        onCompleteRef.current();
       })
       .catch((cause) => {
         if (!mounted) return;
@@ -186,7 +188,7 @@ export function PairingScreen({
         setPairingProgress(progress);
       });
       setPairingProgress(null);
-      onCompleteRef.current(relationship);
+      onCompleteRef.current();
     } catch (cause) {
       setPairingProgress(null);
       logPairingFailure('accept manual pairing', cause);
@@ -225,7 +227,15 @@ export function PairingScreen({
       error={error}
       onCreate={() => void start()}
       onJoin={() => { setError(null); setMode('join'); }}
-      onContinue={() => onCompleteRef.current(relationship)}
+      onContinue={() => {
+        if (!onContinueLocally) {
+          onCompleteRef.current();
+          return;
+        }
+        void Promise.resolve(onContinueLocally()).catch((cause) => {
+          setError(toUserMessage(cause));
+        });
+      }}
       onBack={onBack}
     />
   );
@@ -273,7 +283,7 @@ function ChoiceScreen({
   onContinue,
   onBack,
 }: {
-  relationship: Relationship;
+  relationship?: Relationship;
   error: string | null;
   onCreate: () => void;
   onJoin: () => void;
@@ -283,7 +293,7 @@ function ChoiceScreen({
   return (
     <View style={styles.container}>
       <Text style={styles.logo}>rucola</Text>
-      <Text style={styles.heading}>connect with {relationship.partnerNickname}</Text>
+      <Text style={styles.heading}>{relationship ? `connect with ${relationship.partnerNickname}` : 'connect with your person'}</Text>
       <Text style={styles.body}>
         pair the two phones so you can leave things for each other over the internet.
       </Text>
