@@ -29,6 +29,7 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run test:domain
+      - run: npm run test:onboarding
       - run: npm run test:cloud-client
       - run: npm run test:crypto
       - run: npm run test:sync-engine

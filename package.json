@@ -13,7 +13,8 @@
     "test:domain": "node --experimental-strip-types --test src/domain/__tests__/*.test.mjs",
     "test:crypto": "node --experimental-strip-types --test src/crypto/*.test.mjs",
     "test:cloud-client": "node --experimental-strip-types --test src/cloud/__tests__/*.test.mjs",
-    "test:sync-engine": "node --experimental-strip-types --test src/sync/*.test.mjs"
+    "test:sync-engine": "node --experimental-strip-types --test src/sync/*.test.mjs",
+    "test:onboarding": "node --experimental-strip-types --test src/app/__tests__/*.test.mjs"
   },
   "dependencies": {
     "@cipherman/pake-js": "0.1.1",

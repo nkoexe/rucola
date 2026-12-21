@@ -14,6 +14,8 @@ import { SetupScreen } from '../screens/Setup/SetupScreen';
 import { cloudRuntime } from '../cloud/CloudRuntime';
 import { createPairingShareUrl, parsePairingDeepLink, type PairingInput } from '../cloud/pairingTransport';
 import { checkCloudRuntime } from '../cloud/runtime';
+import { selectAppFlow } from './onboarding';
+import { clearLocalOnlySetupStarted, loadLocalOnlySetupStarted, markLocalOnlySetupStarted } from './onboardingPreferences';
 
 type AppScreen = 'home' | 'history' | 'calendar' | 'settings' | 'pairing';
 type RepositoryPromise = ReturnType<typeof getRepository>;
@@ -21,7 +23,8 @@ type RepositoryPromise = ReturnType<typeof getRepository>;
 export default function App() {
   const [repositoryPromise, setRepositoryPromise] = useState<RepositoryPromise>(() => getRepository());
   const [relationship, setRelationship] = useState<Relationship | null>(null);
-  const [pairingComplete, setPairingComplete] = useState(false);
+  const [cloudIdentityState, setCloudIdentityState] = useState<'PAIRING' | 'ACTIVE' | null>(null);
+  const [localSetupStarted, setLocalSetupStarted] = useState(false);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pendingPairingInput, setPendingPairingInput] = useState<PairingInput | null>(null);
@@ -63,9 +66,7 @@ export default function App() {
     void repositoryPromise
       .then(async (repository) => {
         const currentRelationship = await new GetRelationship(repository).execute();
-        if (!currentRelationship) return { relationship: null, paired: false };
-
-        await recoverPendingPickerResult(repository);
+        if (currentRelationship) await recoverPendingPickerResult(repository);
 
         const localIdentity = await cloudRuntime.loadIdentity();
         let identity = localIdentity;
@@ -77,18 +78,37 @@ export default function App() {
           }
         }
 
-        if (identity?.state === 'ACTIVE') {
+        let savedLocalSetupStarted = false;
+        try {
+          savedLocalSetupStarted = await loadLocalOnlySetupStarted();
+        } catch (cause) {
+          console.warn('[rucola] could not restore local-only setup state:', cause instanceof Error ? cause.message : 'unknown error');
+        }
+
+        if (currentRelationship || identity?.state === 'ACTIVE') {
+          if (savedLocalSetupStarted) {
+            void clearLocalOnlySetupStarted().catch(() => {});
+          }
+          savedLocalSetupStarted = false;
+        }
+
+        if (identity?.state === 'ACTIVE' && currentRelationship) {
           void cloudRuntime.sync(repository).catch((cause) => {
             console.warn('[rucola] startup sync failed:', cause instanceof Error ? cause.message : 'unknown error');
           });
         }
 
-        return { relationship: currentRelationship, paired: identity?.state === 'ACTIVE' };
+        return {
+          relationship: currentRelationship,
+          identityState: identity?.state ?? null,
+          localSetupStarted: savedLocalSetupStarted,
+        };
       })
       .then((value) => {
         if (!mounted) return;
         setRelationship(value.relationship);
-        setPairingComplete(value.paired);
+        setCloudIdentityState(value.identityState);
+        setLocalSetupStarted(value.localSetupStarted);
         setReady(true);
       })
       .catch((cause) => {
@@ -101,63 +121,105 @@ export default function App() {
   }, [repositoryPromise]);
 
   useEffect(() => {
-    if (!relationship || !pairingComplete) return;
+    if (!relationship || cloudIdentityState !== 'ACTIVE') return;
 
     const subscription = AppState.addEventListener('change', (state) => {
       if (state !== 'active') return;
       void repositoryPromise
         .then((repository) => cloudRuntime.refreshAndSync(repository))
-        .then((identity) => {
-          if (!identity) setPairingComplete(false);
-        })
+        .then(() => cloudRuntime.loadIdentity())
+        .then((identity) => setCloudIdentityState(identity?.state ?? null))
         .catch((cause) => {
           console.warn('[rucola] foreground sync failed:', cause instanceof Error ? cause.message : 'unknown error');
         });
     });
 
     return () => subscription.remove();
-  }, [relationship, pairingComplete, repositoryPromise]);
+  }, [relationship, cloudIdentityState, repositoryPromise]);
 
   const retry = () => {
     setRelationship(null);
-    setPairingComplete(false);
+    setCloudIdentityState(null);
+    setLocalSetupStarted(false);
     setRepositoryPromise(getRepository());
   };
 
-  const completePairing = (value: Relationship) => {
+  const completePairing = () => {
+    setPendingPairingInput(null);
+    setCloudIdentityState('ACTIVE');
+    void clearLocalOnlySetupStarted().catch(() => {});
+  };
+
+  const continueLocally = async () => {
+    await cloudRuntime.cancelPendingPairing();
+    await markLocalOnlySetupStarted();
+    setPendingPairingInput(null);
+    setCloudIdentityState(null);
+    setLocalSetupStarted(true);
+  };
+
+  const completeSetup = (value: Relationship) => {
     setPendingPairingInput(null);
     setRelationship(value);
-    setPairingComplete(true);
-    void repositoryPromise
-      .then((repository) => cloudRuntime.sync(repository))
-      .catch((cause) => {
-        console.warn('[rucola] post-pair sync failed:', cause instanceof Error ? cause.message : 'unknown error');
-      });
+    setLocalSetupStarted(false);
+    void clearLocalOnlySetupStarted().catch(() => {});
+    if (cloudIdentityState === 'ACTIVE') {
+      void repositoryPromise
+        .then((repository) => cloudRuntime.sync(repository))
+        .catch((cause) => {
+          console.warn('[rucola] post-setup sync failed:', cause instanceof Error ? cause.message : 'unknown error');
+        });
+    }
   };
 
   const resetToSetup = () => {
     setRelationship(null);
-    setPairingComplete(false);
+    setCloudIdentityState(null);
+    setLocalSetupStarted(false);
+    void clearLocalOnlySetupStarted().catch(() => {});
   };
 
   if (!ready) return <LoadingScreen />;
   if (error && !relationship) return <ErrorScreen message={error} onRetry={retry} />;
-  if (!relationship) return <SetupScreen repositoryPromise={repositoryPromise} onComplete={completePairing} initialPairingInput={pendingPairingInput} onPairingInputHandled={() => setPendingPairingInput(null)} />;
-  if (!pairingComplete) return <PairingScreen relationship={relationship} onComplete={completePairing} initialPairingInput={pendingPairingInput} onPairingInputHandled={() => setPendingPairingInput(null)} />;
+
+  const flow = selectAppFlow({
+    hasRelationship: Boolean(relationship),
+    identityState: cloudIdentityState,
+    localSetupStarted,
+    hasPendingPairingInput: Boolean(pendingPairingInput),
+  });
+
+  if (flow === 'pairing') {
+    return (
+      <PairingScreen
+        relationship={relationship ?? undefined}
+        onComplete={completePairing}
+        onContinueLocally={continueLocally}
+        initialPairingInput={pendingPairingInput}
+        onPairingInputHandled={() => setPendingPairingInput(null)}
+      />
+    );
+  }
+
+  if (!relationship) {
+    return <SetupScreen repositoryPromise={repositoryPromise} onComplete={completeSetup} />;
+  }
 
   return (
     <MainApp
       relationship={relationship}
       repositoryPromise={repositoryPromise}
       onRelationshipDeleted={resetToSetup}
+      onPairingCompleted={completePairing}
     />
   );
 }
 
-function MainApp({ relationship, repositoryPromise, onRelationshipDeleted }: {
+function MainApp({ relationship, repositoryPromise, onRelationshipDeleted, onPairingCompleted }: {
   relationship: Relationship;
   repositoryPromise: RepositoryPromise;
   onRelationshipDeleted: () => void;
+  onPairingCompleted: () => void;
 }) {
   const [screen, setScreen] = useState<AppScreen>('home');
   const [revision, setRevision] = useState(0);
@@ -181,6 +243,7 @@ function MainApp({ relationship, repositoryPromise, onRelationshipDeleted }: {
         <PairingScreen
           relationship={relationship}
           onComplete={() => {
+            onPairingCompleted();
             setScreen('home');
             void repositoryPromise.then((repository) => cloudRuntime.sync(repository)).catch(() => {});
           }}
