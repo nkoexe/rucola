@@ -97,6 +97,8 @@ android {
 
         buildConfigField "String", "REACT_NATIVE_RELEASE_LEVEL", "\"${findProperty('reactNativeReleaseLevel') ?: 'stable'}\""
     }
+    def releaseSigningEnabled = (System.getenv('RUCOLA_RELEASE_SIGNING') ?: 'false').toBoolean()
+
     signingConfigs {
         debug {
             storeFile file('debug.keystore')
@@ -104,15 +106,24 @@ android {
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+        release {
+            if (releaseSigningEnabled) {
+                def keystoreFile = System.getenv('RUCOLA_RELEASE_KEYSTORE_FILE') ?: 'rucola-release.keystore'
+                storeFile file(keystoreFile)
+                storePassword System.getenv('RUCOLA_RELEASE_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('RUCOLA_RELEASE_KEY_ALIAS')
+                keyPassword System.getenv('RUCOLA_RELEASE_KEY_PASSWORD')
+            }
+        }
     }
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
         }
         release {
-            // Caution! In production, you need to generate your own keystore file.
-            // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig signingConfigs.debug
+            // Use the CI-provided release key for published APKs. Local release
+            // builds fall back to the standard debug key.
+            signingConfig releaseSigningEnabled ? signingConfigs.release : signingConfigs.debug
             def enableShrinkResources = findProperty('android.enableShrinkResourcesInReleaseBuilds') ?: 'false'
             shrinkResources enableShrinkResources.toBoolean()
             minifyEnabled enableMinifyInReleaseBuilds
