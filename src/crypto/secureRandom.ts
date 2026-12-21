@@ -11,7 +11,7 @@ type RuntimeGlobal = {
 export function installSecureRandomSource(getRandomValues: RandomValues): void {
   const runtime = globalThis as unknown as RuntimeGlobal;
 
-  if (runtime.crypto?.getRandomValues) return;
+  if (typeof runtime.crypto?.getRandomValues === 'function') return;
 
   const current = runtime.crypto;
   if (current) {
@@ -22,7 +22,7 @@ export function installSecureRandomSource(getRandomValues: RandomValues): void {
     }
   }
 
-  if (runtime.crypto?.getRandomValues) return;
+  if (typeof runtime.crypto?.getRandomValues === 'function') return;
 
   const replacement = Object.create(current ?? null) as RuntimeCrypto;
   Object.defineProperty(replacement, 'getRandomValues', {
@@ -43,14 +43,14 @@ export function installSecureRandomSource(getRandomValues: RandomValues): void {
     // The caller below reports the missing capability with a useful error.
   }
 
-  if (!runtime.crypto?.getRandomValues) {
+  if (typeof runtime.crypto?.getRandomValues !== 'function') {
     throw new Error('Secure random number generation is unavailable on this device.');
   }
 }
 
 export async function ensureSecureRandomSource(): Promise<void> {
   const runtime = globalThis as RuntimeGlobal;
-  if (runtime.crypto?.getRandomValues) return;
+  if (typeof runtime.crypto?.getRandomValues === 'function') return;
 
   const { getRandomValues } = await import('expo-crypto');
   installSecureRandomSource(getRandomValues as RandomValues);
@@ -63,9 +63,8 @@ export async function secureRandomBytes(length: number): Promise<Uint8Array> {
 
   await ensureSecureRandomSource();
   const runtime = globalThis as RuntimeGlobal;
-  const random = runtime.crypto?.getRandomValues;
-  if (!random) {
+  if (typeof runtime.crypto?.getRandomValues !== 'function') {
     throw new Error('Secure random number generation is unavailable on this device.');
   }
-  return random(new Uint8Array(length));
+  return runtime.crypto.getRandomValues(new Uint8Array(length));
 }
