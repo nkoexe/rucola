@@ -159,10 +159,9 @@ export async function createPairingHandshake(
   relationshipKeyCommitment: string,
   options: PairingHandshakeOptions = {},
 ): Promise<PairingHandshakeInit> {
-  const { PRS, sid, CI } = await pairingInputs(pairingCode, sessionId, relationshipKeyCommitment, options);
-  // @cipherman/pake-js delegates randomness to globalThis.crypto.getRandomValues.
-  // Install the native Expo Crypto-backed implementation before CPace touches it.
+  // Install the native Expo Crypto-backed source before the expensive KDF and CPace.
   await ensureSecureRandomSource();
+  const { PRS, sid, CI } = await pairingInputs(pairingCode, sessionId, relationshipKeyCommitment, options);
   const init = cpace.ristretto255.init({ PRS, sid, CI });
   return {
     sessionId,
