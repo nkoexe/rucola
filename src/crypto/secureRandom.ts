@@ -50,7 +50,7 @@ export function installSecureRandomSource(getRandomValues: RandomValues): void {
 
 export async function ensureSecureRandomSource(): Promise<void> {
   const runtime = globalThis as RuntimeGlobal;
-  if (runtime.crypto?.getRandomValues) return;
+  if (typeof runtime.crypto?.getRandomValues === 'function') return;
 
   const { getRandomValues } = await import('expo-crypto');
   installSecureRandomSource(getRandomValues as RandomValues);
