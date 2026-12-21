@@ -36,7 +36,7 @@ export interface PairingManagerOptions {
 }
 
 const DEFAULT_POLL_INTERVAL_MS = 250;
-const DEFAULT_MAX_POLL_ATTEMPTS = 120;
+const DEFAULT_MAX_POLL_ATTEMPTS = 3600;
 
 
 function defaultSleep(milliseconds: number): Promise<void> {
@@ -192,7 +192,7 @@ export class PairingManager {
       handshake.share,
     );
 
-    const identity = await this.resumePendingPartnerPairing();
+    const identity = await this.resumePendingPartnerPairingInternal();
     if (!identity) throw new Error('Pairing could not be completed.');
     return identity;
   }
@@ -359,7 +359,7 @@ export class PairingManager {
       return identity;
     }
 
-    throw new Error('Pairing session did not complete before it expired.');
+    throw new Error('Pairing is still waiting for the other device. Try again to resume.');
   }
 
   async completePendingPairing(): Promise<CloudIdentity | null> {
